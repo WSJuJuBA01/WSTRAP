@@ -28,6 +28,18 @@ object FlagCatalog {
                 "FIntFRMMinGrassDistance" to 0,
                 "FIntFRMMaxGrassDistance" to 0
             )
+        ),
+        FlagToggle(
+            id = "ff_voxelpause",
+            title = "Лёгкое освещение (пауза воксельного)",
+            desc = "Останавливает воксельное освещение. Меньше нагрузки, но свет может выглядеть плоским.",
+            flags = mapOf("DFFlagDebugPauseVoxelizer" to true)
+        ),
+        FlagToggle(
+            id = "ff_graysky",
+            title = "Серое небо",
+            desc = "Красит небо в серый и убирает звёзды. Только для игр со стандартным небом, в остальных ничего не изменится.",
+            flags = mapOf("FFlagDebugSkyGray" to true)
         )
     )
 
@@ -97,8 +109,8 @@ object FlagCatalog {
         ),
         FlagToggle(
             id = "ff_voxel",
-            title = "Лёгкое освещение",
-            desc = "Принудительно простое освещение. Картинка проще, FPS выше.",
+            title = "Принудительно простое освещение",
+            desc = "Форсирует лёгкую технологию освещения. Картинка проще, FPS выше.",
             flags = mapOf("DFFlagDebugRenderForceTechnologyVoxel" to true)
         ),
         FlagToggle(
