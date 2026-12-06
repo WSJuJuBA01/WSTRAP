@@ -81,7 +81,12 @@ object Tweaks {
             clearFlags(log)
             return
         }
-        val json = JSONObject(flags).toString(2)
+        // Значения пишем строками ("True", "4"), как в популярных списках флагов
+        val obj = JSONObject()
+        for ((k, v) in flags) {
+            obj.put(k, if (v is Boolean) (if (v) "True" else "False") else v.toString())
+        }
+        val json = obj.toString(2)
         val b64 = Base64.encodeToString(json.toByteArray(), Base64.NO_WRAP)
         for (path in FLAG_FILES) {
             val dir = path.substringBeforeLast('/')
