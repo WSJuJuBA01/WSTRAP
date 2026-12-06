@@ -35,6 +35,7 @@ import com.wstrap.MainViewModel
 import com.wstrap.ShizukuStatus
 import com.wstrap.core.Bootstrapper
 import com.wstrap.core.K
+import com.wstrap.core.Presets
 import com.wstrap.ui.theme.LocalAnim
 import com.wstrap.ui.theme.Ws
 
@@ -88,6 +89,21 @@ fun HomeScreen(vm: MainViewModel) {
                 fontWeight = FontWeight.Black,
                 color = if (vm.robloxInstalled) Color(0xFF0A0A12) else p.dim
             )
+        }
+
+        // Пресеты
+        val active = Presets.all.firstOrNull { Presets.isActive(it, prefs) }
+        WsCard {
+            CardTitle("Пресеты")
+            ChipRow(
+                items = Presets.all.map { it.title to it.id },
+                selected = active?.id ?: "",
+                onSelect = { id ->
+                    Presets.all.firstOrNull { it.id == id }?.let { Presets.apply(it, prefs) }
+                }
+            )
+            Spacer(Modifier.height(8.dp))
+            Note(active?.desc ?: "Свои настройки: ты поменял что-то вручную.")
         }
 
         // Статус
