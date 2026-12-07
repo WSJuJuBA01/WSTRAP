@@ -93,6 +93,36 @@ object Presets {
                 K.GAME_MODE to false,
                 K.KILL_BG to false
             )
+        ),
+        Preset(
+            id = "flex",
+            title = "Флекс FPS",
+            desc = "Весь набор из JSON Bloxstrap одним тапом: все его флаги, серое небо, уровень графики 1, Game Mode. Есть флаги с ⚠: если игра ломается, выбери другой пресет.",
+            ints = mapOf(
+                K.HZ_MODE to -1,
+                K.FPS_MODE to -1,
+                K.DOWNSCALE to 100,
+                "ff_frm" to 1
+            ),
+            bools = mapOf(
+                K.GAME_MODE to true,
+                K.KILL_BG to true,
+                "ff_graysky" to true,
+                "ff_b_vulkan" to true,
+                "ff_b_d3d" to true,
+                "ff_b_softphys" to true,
+                "ff_b_partphys" to true,
+                "ff_b_skin" to true,
+                "ff_b_terrain" to true,
+                "ff_b_csg" to true,
+                "ff_b_nolight" to true,
+                "ff_b_shadowmaps" to true,
+                "ff_b_water" to true,
+                "ff_b_lightopt" to true,
+                "ff_b_net" to true,
+                "ff_b_fps2402" to true,
+                "ff_b_guiblur" to true
+            )
         )
     )
 
