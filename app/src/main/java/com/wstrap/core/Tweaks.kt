@@ -1,119 +1,353 @@
+
 package com.wstrap.core
 
 import android.util.Base64
-import org.json.JSONObject
+
+/*
+ * FastStrap deployment approach:
+ * /data/local/tmp/ClientAppSettings.json
+ * Shizuku shell, atomic rename, chmod 0644 and Roblox restart.
+ *
+ * Original project: FastStrap, MIT License, chardxDev.
+ */
 
 object Tweaks {
+
     const val ROBLOX = "com.roblox.client"
 
-    private const val FLAG_DIR = "/sdcard/Android/data/$ROBLOX/files"
+    private const val FLAG_PATH =
+        "/data/local/tmp/ClientAppSettings.json"
 
-    // Эксперимент: пишем сразу в оба вероятных места
-    private val FLAG_FILES = listOf(
-        "$FLAG_DIR/ClientSettings/ClientAppSettings.json",
-        "$FLAG_DIR/ClientAppSettings.json"
+    private const val TEMP_PATH =
+        "/data/local/tmp/ClientAppSettings.json.new"
+
+    private const val FPS_PROPERTY =
+        "debug.graphics.game_default_frame_rate.disabled"
+
+    // Старые файлы предыдущей реализации WSTRAP.
+    private val LEGACY_PATHS = listOf(
+        "/sdcard/Android/data/$ROBLOX/files/ClientSettings/ClientAppSettings.json",
+        "/sdcard/Android/data/$ROBLOX/files/ClientAppSettings.json"
     )
 
-    private fun brief(r: ShellResult): String =
-        if (r.ok) "ok" else (r.err.ifBlank { r.out }.lineSequence().firstOrNull() ?: "ошибка ${r.code}")
+    private fun brief(result: ShellResult): String {
+        if (result.ok) return "ok"
+
+        return (result.err.ifBlank { result.out })
+            .lineSequence()
+            .firstOrNull()
+            ?.ifBlank { "ошибка ${result.code}" }
+            ?: "ошибка ${result.code}"
+    }
 
     // ---------- Частота экрана ----------
 
-    suspend fun applyRefresh(prefs: Prefs, hz: Int, log: (String) -> Unit) {
+    suspend fun applyRefresh(
+        prefs: Prefs,
+        hz: Int,
+        log: (String) -> Unit
+    ) {
         if (!prefs.bool(K.ORIG_SAVED)) {
-            val peak = ShizukuShell.run("settings get system peak_refresh_rate").out.ifBlank { "null" }
-            val min = ShizukuShell.run("settings get system min_refresh_rate").out.ifBlank { "null" }
+            val peak = ShizukuShell.run(
+                "settings get system peak_refresh_rate"
+            ).out.ifBlank { "null" }
+
+            val min = ShizukuShell.run(
+                "settings get system min_refresh_rate"
+            ).out.ifBlank { "null" }
+
             prefs.setStr(K.ORIG_PEAK, peak)
             prefs.setStr(K.ORIG_MIN, min)
             prefs.setBool(K.ORIG_SAVED, true)
         }
-        val a = ShizukuShell.run("settings put system peak_refresh_rate ${hz}.0")
-        val b = ShizukuShell.run("settings put system min_refresh_rate ${hz}.0")
+
+        val a = ShizukuShell.run(
+            "settings put system peak_refresh_rate ${hz}.0"
+        )
+
+        val b = ShizukuShell.run(
+            "settings put system min_refresh_rate ${hz}.0"
+        )
+
         log("Экран $hz Гц: peak ${brief(a)}, min ${brief(b)}")
     }
 
-    suspend fun restoreRefresh(prefs: Prefs, log: (String) -> Unit) {
+    suspend fun restoreRefresh(
+        prefs: Prefs,
+        log: (String) -> Unit
+    ) {
         if (!prefs.bool(K.ORIG_SAVED)) return
+
         val pairs = listOf(
             "peak_refresh_rate" to K.ORIG_PEAK,
             "min_refresh_rate" to K.ORIG_MIN
         )
-        for ((key, saved) in pairs) {
-            val v = prefs.str(saved, "null")
-            val r = if (v == "null") {
-                ShizukuShell.run("settings delete system $key")
+
+        for ((key, savedKey) in pairs) {
+            val value = prefs.str(savedKey, "null")
+
+            val result = if (value == "null") {
+                ShizukuShell.run(
+                    "settings delete system $key"
+                )
             } else {
-                ShizukuShell.run("settings put system $key $v")
+                ShizukuShell.run(
+                    "settings put system $key $value"
+                )
             }
-            log("Возврат $key: ${brief(r)}")
+
+            log("Возврат $key: ${brief(result)}")
         }
+
         prefs.setBool(K.ORIG_SAVED, false)
+    }
+
+    // ---------- FPS override FastStrap ----------
+
+    suspend fun setFpsOverride(
+        enabled: Boolean,
+        log: (String) -> Unit
+    ) {
+        val expected = enabled.toString()
+
+        val result = ShizukuShell.run(
+            "setprop $FPS_PROPERTY $expected"
+        )
+
+        val actual = ShizukuShell.run(
+            "getprop $FPS_PROPERTY"
+        ).out.trim()
+
+        if (actual.equals(expected, ignoreCase = true)) {
+            log(
+                "FastStrap FPS override: " +
+                    if (enabled) "ON" else "OFF"
+            )
+        } else {
+            log(
+                "FPS override не подтверждён: " +
+                    "${brief(result)}, значение=$actual"
+            )
+        }
     }
 
     // ---------- Game Mode ----------
 
-    suspend fun applyGameMode(prefs: Prefs, fps: Int, log: (String) -> Unit) {
+    suspend fun applyGameMode(
+        prefs: Prefs,
+        fps: Int,
+        log: (String) -> Unit
+    ) {
         val scale = prefs.int(K.DOWNSCALE, 100)
-        val sb = StringBuilder("cmd game set --mode 2")
-        if (scale in 30..95) sb.append(" --downscale ${scale / 100.0}")
-        if (fps in listOf(30, 45, 60, 90, 120)) sb.append(" --fps $fps")
-        sb.append(" $ROBLOX")
 
-        var r = ShizukuShell.run(sb.toString())
-        if (!r.ok) {
-            r = ShizukuShell.run("cmd game mode performance $ROBLOX")
+        val command = StringBuilder(
+            "cmd game set --mode 2"
+        )
+
+        if (scale in 30..95) {
+            command.append(" --downscale ${scale / 100.0}")
         }
+
+        if (fps in listOf(30, 45, 60, 90, 120)) {
+            command.append(" --fps $fps")
+        }
+
+        command.append(" $ROBLOX")
+
+        var result = ShizukuShell.run(command.toString())
+
+        if (!result.ok) {
+            result = ShizukuShell.run(
+                "cmd game mode performance $ROBLOX"
+            )
+        }
+
         prefs.setBool(K.GM_APPLIED, true)
-        log("Game Mode: ${brief(r)}")
+
+        log("Game Mode: ${brief(result)}")
     }
 
     // ---------- Фон ----------
 
     suspend fun killBackground(log: (String) -> Unit) {
-        val r = ShizukuShell.run("am kill-all")
-        log("Закрытие фона: ${brief(r)}")
+        val result = ShizukuShell.run("am kill-all")
+        log("Закрытие фона: ${brief(result)}")
     }
 
-    // ---------- Флаги ----------
+    // ---------- ЯДРО FASTSTRAP INJECTOR ----------
 
-    suspend fun writeFlags(flags: Map<String, Any>, log: (String) -> Unit) {
+    /**
+     * Записывает ClientAppSettings.json в /data/local/tmp.
+     *
+     * Последовательность:
+     * 1. JSON -> Base64.
+     * 2. Создание временного файла.
+     * 3. Base64 decode.
+     * 4. chmod 0644.
+     * 5. Атомарный mv.
+     * 6. Удаление старых файлов WSTRAP.
+     * 7. Чтение результата и проверка содержимого.
+     */
+    suspend fun writeFlags(
+        flags: Map<String, Any>,
+        log: (String) -> Unit
+    ): Boolean {
         if (flags.isEmpty()) {
-            clearFlags(log)
-            return
+            return clearFlags(log)
         }
-        // Значения пишем строками ("True", "4"), как в популярных списках флагов
-        val obj = JSONObject()
-        for ((k, v) in flags) {
-            obj.put(k, if (v is Boolean) (if (v) "True" else "False") else v.toString())
+
+        val json = FastFlagCodec.toJson(flags)
+
+        val encoded = Base64.encodeToString(
+            json.toByteArray(Charsets.UTF_8),
+            Base64.NO_WRAP
+        )
+
+        val legacy = LEGACY_PATHS.joinToString(" ") {
+            "'$it'"
         }
-        val json = obj.toString(2)
-        val b64 = Base64.encodeToString(json.toByteArray(), Base64.NO_WRAP)
-        for (path in FLAG_FILES) {
-            val dir = path.substringBeforeLast('/')
-            val r = ShizukuShell.run("mkdir -p '$dir' && echo '$b64' | base64 -d > '$path'")
-            log("Флаги (${flags.size}) → ${path.removePrefix("/sdcard/Android/data/")}: ${brief(r)}")
+
+        val command = """
+            mkdir -p '/data/local/tmp' &&
+            printf '%s' '$encoded' | base64 -d > '$TEMP_PATH' &&
+            chmod 0644 '$TEMP_PATH' &&
+            mv -f '$TEMP_PATH' '$FLAG_PATH' &&
+            chmod 0644 '$FLAG_PATH' &&
+            rm -f $legacy
+        """.trimIndent()
+
+        val write = ShizukuShell.run(command)
+
+        if (!write.ok) {
+            log(
+                "FastStrap injector: ошибка записи: ${brief(write)}"
+            )
+            return false
+        }
+
+        // Проверяем существование и читаемость файла.
+        val read = ShizukuShell.run(
+            "test -r '$FLAG_PATH' && cat '$FLAG_PATH'"
+        )
+
+        if (!read.ok) {
+            log(
+                "FastFlags записаны, но чтение не удалось: " +
+                    brief(read)
+            )
+            return false
+        }
+
+        val actual = try {
+            FastFlagCodec.parse(read.out).flags
+        } catch (e: Exception) {
+            log(
+                "Ошибка проверки JSON: ${e.message}"
+            )
+            return false
+        }
+
+        if (!FastFlagCodec.equivalent(flags, actual)) {
+            log(
+                "FastFlags: содержимое после записи отличается!"
+            )
+            return false
+        }
+
+        log(
+            "FastStrap injector: SUCCESS\n" +
+                "Флагов: ${actual.size}\n" +
+                "Файл: $FLAG_PATH"
+        )
+
+        return true
+    }
+
+    // ---------- Просмотр файла ----------
+
+    suspend fun viewFlags(
+        log: (String) -> Unit
+    ) {
+        val result = ShizukuShell.run(
+            "if [ -f '$FLAG_PATH' ]; then " +
+                "cat '$FLAG_PATH'; " +
+                "else echo 'NO_FLAGS_FILE'; fi"
+        )
+
+        if (result.ok) {
+            log(
+                "ClientAppSettings.json:\n${result.out}"
+            )
+        } else {
+            log("Просмотр FastFlags: ${brief(result)}")
         }
     }
 
-    suspend fun clearFlags(log: (String) -> Unit) {
-        val files = FLAG_FILES.joinToString(" ") { "'$it'" }
-        val r = ShizukuShell.run("rm -f $files")
-        log("Флаги сброшены: ${brief(r)}")
+    // ---------- Удаление файла ----------
+
+    suspend fun clearFlags(
+        log: (String) -> Unit
+    ): Boolean {
+        val paths = (
+            listOf(FLAG_PATH, TEMP_PATH) + LEGACY_PATHS
+        ).joinToString(" ") {
+            "'$it'"
+        }
+
+        val result = ShizukuShell.run(
+            "rm -f $paths"
+        )
+
+        if (result.ok) {
+            log("FastFlags удалены")
+            return true
+        }
+
+        log("Ошибка удаления FastFlags: ${brief(result)}")
+        return false
     }
 
-    // ---------- Слежение ----------
+    // ---------- Перезапуск Roblox ----------
+
+    suspend fun forceStopRoblox(
+        log: (String) -> Unit
+    ) {
+        val result = ShizukuShell.run(
+            "am force-stop $ROBLOX"
+        )
+
+        log("Roblox force-stop: ${brief(result)}")
+    }
+
+    // ---------- Проверка процесса ----------
 
     suspend fun isRobloxRunning(): Boolean {
-        val r = ShizukuShell.run("pidof $ROBLOX")
-        return r.ok && r.out.isNotBlank()
+        val result = ShizukuShell.run(
+            "pidof $ROBLOX"
+        )
+
+        return result.ok && result.out.isNotBlank()
     }
 
-    suspend fun restoreAll(prefs: Prefs, log: (String) -> Unit) {
+    // ---------- Полное восстановление ----------
+
+    suspend fun restoreAll(
+        prefs: Prefs,
+        log: (String) -> Unit
+    ) {
         restoreRefresh(prefs, log)
+
+        // Поведение соответствует fpsOffScript FastStrap.
+        setFpsOverride(false, log)
+
         if (prefs.bool(K.GM_APPLIED)) {
-            val r = ShizukuShell.run("cmd game reset $ROBLOX")
+            val result = ShizukuShell.run(
+                "cmd game reset $ROBLOX"
+            )
+
             prefs.setBool(K.GM_APPLIED, false)
-            log("Сброс Game Mode: ${brief(r)}")
+
+            log("Сброс Game Mode: ${brief(result)}")
         }
     }
 }
