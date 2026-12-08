@@ -17,6 +17,9 @@ object Tweaks {
     private const val FPS_PROPERTY =
         "debug.graphics.game_default_frame_rate.disabled"
 
+    // Флаг одноразовой полной очистки старого Game Mode downscale.
+    private const val GM_CLEAN_V2 = "gm_clean_v2"
+
     // Старые файлы предыдущей реализации WSTRAP.
     private val LEGACY_PATHS = listOf(
         "/sdcard/Android/data/$ROBLOX/files/ClientSettings/ClientAppSettings.json",
@@ -231,7 +234,57 @@ object Tweaks {
         }
     }
 
-    // ---------- Game Mode (без downscale) ----------
+    // ---------- Game Mode ----------
+
+    /**
+     * Нужна ли очистка старого Game Mode: либо прошлый запуск
+     * не восстановил настройки, либо очистка ещё ни разу не делалась.
+     */
+    fun needsGameModeCleanup(prefs: Prefs): Boolean =
+        prefs.bool(K.GM_APPLIED) || !prefs.bool(GM_CLEAN_V2)
+
+    /**
+     * Полный сброс Game Mode для Roblox, включая старый downscale.
+     * Недостаточно одного "cmd game reset": режим Performance
+     * остаётся выбранным, и масштаб может держаться.
+     */
+    suspend fun resetGameMode(
+        prefs: Prefs,
+        log: (String) -> Unit
+    ) {
+        // 1. Явно отключаем downscale и лимит FPS в override.
+        val a = ShizukuShell.run(
+            "cmd game set --mode 2 --downscale disable " +
+                "--fps disable $ROBLOX"
+        )
+
+        // 2. Удаляем override.
+        val b = ShizukuShell.run("cmd game reset $ROBLOX")
+
+        // 3. Возвращаем стандартный режим, это снимает compat scale.
+        val c = ShizukuShell.run("cmd game mode standard $ROBLOX")
+
+        prefs.setBool(K.GM_APPLIED, false)
+        prefs.setBool(GM_CLEAN_V2, true)
+
+        log(
+            "Сброс Game Mode: set ${brief(a)}, " +
+                "reset ${brief(b)}, standard ${brief(c)}"
+        )
+
+        // Диагностика: что осталось в конфигурации.
+        val cfg = ShizukuShell.run("cmd game list-configs $ROBLOX")
+
+        val cfgText = (cfg.out.ifBlank { cfg.err })
+            .lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .take(4)
+            .joinToString(" | ")
+            .ifBlank { "пусто" }
+
+        log("Game configs: $cfgText")
+    }
 
     suspend fun applyGameMode(
         prefs: Prefs,
@@ -239,7 +292,7 @@ object Tweaks {
         log: (String) -> Unit
     ) {
         val command = StringBuilder(
-            "cmd game set --mode 2"
+            "cmd game set --mode 2 --downscale disable"
         )
 
         if (fps in listOf(30, 45, 60, 90, 120)) {
@@ -437,20 +490,13 @@ object Tweaks {
         // Поведение соответствует fpsOffScript FastStrap.
         setFpsOverride(false, log)
 
-        // Один раз принудительно чистим старый downscale,
-        // который мог остаться от прошлой версии WSTRAP.
-        if (
-            prefs.bool(K.GM_APPLIED) ||
-            !prefs.bool(K.GM_LEGACY_CLEANED)
-        ) {
-            val result = ShizukuShell.run(
-                "cmd game reset $ROBLOX"
-            )
+        // Game Mode сбрасываем всегда, чтобы не оставался
+        // старый downscale.
+        resetGameMode(prefs, log)
 
-            prefs.setBool(K.GM_APPLIED, false)
-            prefs.setBool(K.GM_LEGACY_CLEANED, true)
-
-            log("Сброс Game Mode: ${brief(result)}")
-        }
+        // Compat scale применяется при старте процесса,
+        // поэтому Roblox нужно закрыть.
+        delay(300)
+        forceStopRoblox(log)
     }
 }
