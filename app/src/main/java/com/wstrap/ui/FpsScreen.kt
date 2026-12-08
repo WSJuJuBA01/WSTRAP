@@ -58,22 +58,24 @@ fun FpsScreen(vm: MainViewModel) {
 
         // Game Mode
         WsCard {
-            CardTitle("Game Mode и разрешение")
+            CardTitle("Game Mode")
             ToggleRow(
                 "Режим производительности",
                 "Просит Android отдать игре максимум ресурсов (Android 12+).",
                 prefs.bool(K.GAME_MODE)
             ) { prefs.setBool(K.GAME_MODE, it) }
-            Spacer(Modifier.height(8.dp))
-            Text("Разрешение игры", fontSize = 15.sp)
-            Spacer(Modifier.height(8.dp))
+        }
+
+        // Разрешение
+        WsCard {
+            CardTitle("Разрешение")
             val items = listOf(
                 "100%" to 100, "90%" to 90, "80%" to 80,
                 "70%" to 70, "60%" to 60, "50%" to 50
             )
             ChipRow(items, prefs.int(K.DOWNSCALE, 100)) { prefs.setInt(K.DOWNSCALE, it) }
             Spacer(Modifier.height(8.dp))
-            Note("Работает вместе с Game Mode. Меньше разрешение даёт больше FPS, но картинка мягче. На части телефонов не сработает.")
+            Note("На время игры уменьшается разрешение экрана телефона, Roblox занимает весь экран. Меньше разрешение даёт больше FPS, но картинка мягче. Размер интерфейса не меняется. После игры разрешение возвращается само, даже если автовозврат ниже выключен.")
         }
 
         // Перед и после
@@ -91,7 +93,7 @@ fun FpsScreen(vm: MainViewModel) {
                 prefs.bool(K.AUTO_RESTORE, true)
             ) { prefs.setBool(K.AUTO_RESTORE, it) }
             Spacer(Modifier.height(10.dp))
-            WsButton("Вернуть частоту и режим сейчас", Modifier.fillMaxWidth(), primary = false) {
+            WsButton("Вернуть частоту, разрешение и режим сейчас", Modifier.fillMaxWidth(), primary = false) {
                 vm.restoreNow()
             }
         }
