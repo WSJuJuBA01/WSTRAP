@@ -66,16 +66,16 @@ fun FpsScreen(vm: MainViewModel) {
             ) { prefs.setBool(K.GAME_MODE, it) }
         }
 
-        // Разрешение
+        // Разрешение игры
         WsCard {
-            CardTitle("Разрешение")
+            CardTitle("Разрешение игры")
             val items = listOf(
                 "100%" to 100, "90%" to 90, "80%" to 80,
                 "70%" to 70, "60%" to 60, "50%" to 50
             )
             ChipRow(items, prefs.int(K.DOWNSCALE, 100)) { prefs.setInt(K.DOWNSCALE, it) }
             Spacer(Modifier.height(8.dp))
-            Note("На время игры уменьшается разрешение экрана телефона, Roblox занимает весь экран. Меньше разрешение даёт больше FPS, но картинка мягче. Размер интерфейса не меняется. После игры разрешение возвращается само, даже если автовозврат ниже выключен.")
+            Note("Меняется только картинка Roblox, телефон и жесты не затрагиваются. Работает через Game Mode. Если после запуска окно Roblox занимает только часть экрана, твоя прошивка это не поддерживает: верни 100%.")
         }
 
         // Перед и после
@@ -93,7 +93,7 @@ fun FpsScreen(vm: MainViewModel) {
                 prefs.bool(K.AUTO_RESTORE, true)
             ) { prefs.setBool(K.AUTO_RESTORE, it) }
             Spacer(Modifier.height(10.dp))
-            WsButton("Вернуть частоту, разрешение и режим сейчас", Modifier.fillMaxWidth(), primary = false) {
+            WsButton("Вернуть частоту и режим сейчас", Modifier.fillMaxWidth(), primary = false) {
                 vm.restoreNow()
             }
         }
