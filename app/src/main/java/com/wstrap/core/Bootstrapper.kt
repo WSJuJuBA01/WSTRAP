@@ -1,9 +1,9 @@
-
 package com.wstrap.core
 
 import android.content.Context
 import android.content.Intent
 import com.wstrap.WatchService
+import kotlinx.coroutines.delay
 
 object Bootstrapper {
 
@@ -90,6 +90,12 @@ object Bootstrapper {
 
         if (shizukuReady) {
 
+            // Чистим старый Game Mode downscale, который мог
+            // остаться от прошлых версий или прошлого запуска.
+            if (Tweaks.needsGameModeCleanup(prefs)) {
+                Tweaks.resetGameMode(prefs, log)
+            }
+
             if (prefs.bool(K.KILL_BG)) {
                 Tweaks.killBackground(log)
             }
@@ -135,7 +141,7 @@ object Bootstrapper {
                 needWatch = true
             }
 
-            // Android Game Mode.
+            // Android Game Mode (без downscale).
             if (prefs.bool(K.GAME_MODE)) {
                 Tweaks.applyGameMode(
                     prefs,
@@ -146,13 +152,38 @@ object Bootstrapper {
                 needWatch = true
             }
 
+            // Разрешение экрана через wm size.
+            var resolutionApplied = false
+            val scale = prefs.int(K.DOWNSCALE, 100)
+
+            if (scale in 40..99) {
+                resolutionApplied = Tweaks.applyResolution(
+                    prefs,
+                    scale,
+                    log
+                )
+
+                if (resolutionApplied) {
+                    needWatch = true
+
+                    // Даём системе применить новый размер.
+                    delay(900)
+                }
+            } else if (prefs.bool(K.WM_APPLIED)) {
+                // Выбрано 100%, а от прошлого запуска
+                // остался изменённый размер: возвращаем.
+                Tweaks.restoreResolution(prefs, log)
+            }
+
             // Обязательно закрываем старый Roblox,
             // чтобы новый процесс прочитал настройки.
             Tweaks.forceStopRoblox(log)
 
+            // Если разрешение изменено, возврат после игры
+            // включается всегда, чтобы экран не остался мелким.
             if (
                 needWatch &&
-                prefs.bool(K.AUTO_RESTORE, true)
+                (prefs.bool(K.AUTO_RESTORE, true) || resolutionApplied)
             ) {
                 WatchService.start(ctx)
             }
