@@ -3,7 +3,6 @@ package com.wstrap.core
 import android.content.Context
 import android.content.Intent
 import com.wstrap.WatchService
-import kotlinx.coroutines.delay
 
 object Bootstrapper {
 
@@ -90,6 +89,12 @@ object Bootstrapper {
 
         if (shizukuReady) {
 
+            // Прошлые версии меняли разрешение всего телефона.
+            // Если что-то осталось, возвращаем.
+            if (prefs.bool(K.WM_APPLIED)) {
+                Tweaks.restoreResolution(prefs, log)
+            }
+
             // Чистим старый Game Mode downscale, который мог
             // остаться от прошлых версий или прошлого запуска.
             if (Tweaks.needsGameModeCleanup(prefs)) {
@@ -141,49 +146,28 @@ object Bootstrapper {
                 needWatch = true
             }
 
-            // Android Game Mode (без downscale).
-            if (prefs.bool(K.GAME_MODE)) {
+            // Game Mode и разрешение игры. Действует только
+            // на Roblox, остальной телефон не затрагивается.
+            val scale = prefs.int(K.DOWNSCALE, 100)
+
+            if (prefs.bool(K.GAME_MODE) || scale in 30..95) {
                 Tweaks.applyGameMode(
                     prefs,
                     fps,
+                    scale,
                     log
                 )
 
                 needWatch = true
             }
 
-            // Разрешение экрана через wm size.
-            var resolutionApplied = false
-            val scale = prefs.int(K.DOWNSCALE, 100)
-
-            if (scale in 40..99) {
-                resolutionApplied = Tweaks.applyResolution(
-                    prefs,
-                    scale,
-                    log
-                )
-
-                if (resolutionApplied) {
-                    needWatch = true
-
-                    // Даём системе применить новый размер.
-                    delay(900)
-                }
-            } else if (prefs.bool(K.WM_APPLIED)) {
-                // Выбрано 100%, а от прошлого запуска
-                // остался изменённый размер: возвращаем.
-                Tweaks.restoreResolution(prefs, log)
-            }
-
             // Обязательно закрываем старый Roblox,
             // чтобы новый процесс прочитал настройки.
             Tweaks.forceStopRoblox(log)
 
-            // Если разрешение изменено, возврат после игры
-            // включается всегда, чтобы экран не остался мелким.
             if (
                 needWatch &&
-                (prefs.bool(K.AUTO_RESTORE, true) || resolutionApplied)
+                prefs.bool(K.AUTO_RESTORE, true)
             ) {
                 WatchService.start(ctx)
             }
