@@ -1,15 +1,8 @@
-
 package com.wstrap.core
 
 import android.util.Base64
-
-/*
- * FastStrap deployment approach:
- * /data/local/tmp/ClientAppSettings.json
- * Shizuku shell, atomic rename, chmod 0644 and Roblox restart.
- *
- * Original project: FastStrap, MIT License, chardxDev.
- */
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 object Tweaks {
 
@@ -29,6 +22,11 @@ object Tweaks {
         "/sdcard/Android/data/$ROBLOX/files/ClientSettings/ClientAppSettings.json",
         "/sdcard/Android/data/$ROBLOX/files/ClientAppSettings.json"
     )
+
+    private val SIZE_PHYSICAL = Regex("""Physical size:\s*(\d+)x(\d+)""")
+    private val SIZE_OVERRIDE = Regex("""Override size:\s*(\d+)x(\d+)""")
+    private val DENSITY_PHYSICAL = Regex("""Physical density:\s*(\d+)""")
+    private val DENSITY_OVERRIDE = Regex("""Override density:\s*(\d+)""")
 
     private fun brief(result: ShellResult): String {
         if (result.ok) return "ok"
@@ -102,6 +100,108 @@ object Tweaks {
         prefs.setBool(K.ORIG_SAVED, false)
     }
 
+    // ---------- Разрешение экрана (wm size / wm density) ----------
+
+    private fun even(value: Double): Int = (value.roundToInt() / 2) * 2
+
+    /**
+     * Уменьшает разрешение экрана на время игры.
+     * Плотность уменьшается в той же пропорции, чтобы размер
+     * интерфейса в dp не менялся. Оригинальные значения
+     * сохраняются и возвращаются в restoreResolution.
+     */
+    suspend fun applyResolution(
+        prefs: Prefs,
+        percent: Int,
+        log: (String) -> Unit
+    ): Boolean {
+        if (percent !in 40..99) return false
+
+        val sizeOut = ShizukuShell.run("wm size").out
+        val densityOut = ShizukuShell.run("wm density").out
+
+        val physical = SIZE_PHYSICAL.find(sizeOut)
+
+        val physDensity = DENSITY_PHYSICAL
+            .find(densityOut)
+            ?.groupValues
+            ?.get(1)
+            ?.toIntOrNull()
+
+        if (physical == null || physDensity == null) {
+            log("Разрешение: не удалось прочитать размер экрана")
+            return false
+        }
+
+        val physW = physical.groupValues[1].toInt()
+        val physH = physical.groupValues[2].toInt()
+
+        // Сохраняем оригинал только один раз.
+        if (!prefs.bool(K.WM_APPLIED)) {
+            val origSize = SIZE_OVERRIDE.find(sizeOut)
+                ?.let { "${it.groupValues[1]}x${it.groupValues[2]}" }
+                ?: "null"
+
+            val origDensity = DENSITY_OVERRIDE.find(densityOut)
+                ?.groupValues
+                ?.get(1)
+                ?: "null"
+
+            prefs.setStr(K.WM_ORIG_SIZE, origSize)
+            prefs.setStr(K.WM_ORIG_DENSITY, origDensity)
+            prefs.setBool(K.WM_APPLIED, true)
+        }
+
+        val newW = even(physW * percent / 100.0)
+        val newH = even(physH * percent / 100.0)
+
+        val newDensity = (physDensity * percent / 100.0)
+            .roundToInt()
+            .coerceAtLeast(120)
+
+        val sizeResult = ShizukuShell.run("wm size ${newW}x${newH}")
+        val densityResult = ShizukuShell.run("wm density $newDensity")
+
+        log(
+            "Разрешение $percent%: ${newW}x${newH}, " +
+                "dpi $newDensity (size ${brief(sizeResult)}, " +
+                "dpi ${brief(densityResult)})"
+        )
+
+        if (!sizeResult.ok) {
+            restoreResolution(prefs, log)
+            return false
+        }
+
+        return true
+    }
+
+    suspend fun restoreResolution(
+        prefs: Prefs,
+        log: (String) -> Unit
+    ) {
+        if (!prefs.bool(K.WM_APPLIED)) return
+
+        val size = prefs.str(K.WM_ORIG_SIZE, "null")
+        val density = prefs.str(K.WM_ORIG_DENSITY, "null")
+
+        val a = ShizukuShell.run(
+            if (size == "null") "wm size reset" else "wm size $size"
+        )
+
+        val b = ShizukuShell.run(
+            if (density == "null") "wm density reset"
+            else "wm density $density"
+        )
+
+        // Флаг снимаем только если всё вернулось.
+        if (a.ok && b.ok) {
+            prefs.setBool(K.WM_APPLIED, false)
+        }
+
+        log("Возврат разрешения: size ${brief(a)}, dpi ${brief(b)}")
+    }
+
     // ---------- FPS override FastStrap ----------
 
     suspend fun setFpsOverride(
@@ -131,22 +231,16 @@ object Tweaks {
         }
     }
 
-    // ---------- Game Mode ----------
+    // ---------- Game Mode (без downscale) ----------
 
     suspend fun applyGameMode(
         prefs: Prefs,
         fps: Int,
         log: (String) -> Unit
     ) {
-        val scale = prefs.int(K.DOWNSCALE, 100)
-
         val command = StringBuilder(
             "cmd game set --mode 2"
         )
-
-        if (scale in 30..95) {
-            command.append(" --downscale ${scale / 100.0}")
-        }
 
         if (fps in listOf(30, 45, 60, 90, 120)) {
             command.append(" --fps $fps")
@@ -335,17 +429,26 @@ object Tweaks {
         prefs: Prefs,
         log: (String) -> Unit
     ) {
+        // Сначала возвращаем экран.
+        restoreResolution(prefs, log)
+
         restoreRefresh(prefs, log)
 
         // Поведение соответствует fpsOffScript FastStrap.
         setFpsOverride(false, log)
 
-        if (prefs.bool(K.GM_APPLIED)) {
+        // Один раз принудительно чистим старый downscale,
+        // который мог остаться от прошлой версии WSTRAP.
+        if (
+            prefs.bool(K.GM_APPLIED) ||
+            !prefs.bool(K.GM_LEGACY_CLEANED)
+        ) {
             val result = ShizukuShell.run(
                 "cmd game reset $ROBLOX"
             )
 
             prefs.setBool(K.GM_APPLIED, false)
+            prefs.setBool(K.GM_LEGACY_CLEANED, true)
 
             log("Сброс Game Mode: ${brief(result)}")
         }
