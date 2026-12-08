@@ -1,4 +1,3 @@
-
 package com.wstrap.core
 
 import android.content.Context
@@ -26,6 +25,14 @@ object K {
     const val ORIG_PEAK = "orig_peak"
     const val ORIG_MIN = "orig_min"
     const val GM_APPLIED = "gm_applied"
+
+    // Разрешение через wm size / wm density
+    const val WM_APPLIED = "wm_applied"
+    const val WM_ORIG_SIZE = "wm_orig_size"
+    const val WM_ORIG_DENSITY = "wm_orig_density"
+
+    // Одноразовая очистка старого Game Mode downscale
+    const val GM_LEGACY_CLEANED = "gm_legacy_cleaned"
 }
 
 class Prefs private constructor(ctx: Context) {
