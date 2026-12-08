@@ -3,14 +3,6 @@ package com.wstrap.core
 import android.util.Base64
 import kotlinx.coroutines.delay
 
-/*
- * FastStrap deployment approach:
- * /data/local/tmp/ClientAppSettings.json
- * Shizuku shell, atomic rename, chmod 0644 and Roblox restart.
- *
- * Original project: FastStrap, MIT License, chardxDev.
- */
-
 object Tweaks {
 
     const val ROBLOX = "com.roblox.client"
